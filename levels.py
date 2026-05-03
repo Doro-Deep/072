@@ -1,5 +1,6 @@
 import pygame
 from constants import *
+from utils import FontManager
 
 class LevelSelector:
     def __init__(self, screen):
@@ -9,11 +10,13 @@ class LevelSelector:
         self.button_rects = []
         self.title_font = None
         self.button_font = None
+        self.small_font = None
         self.back_rect = None
         
     def init_fonts(self):
-        self.title_font = pygame.font.Font(None, TITLE_FONT_SIZE)
-        self.button_font = pygame.font.Font(None, BUTTON_FONT_SIZE)
+        self.title_font = FontManager.get_font(TITLE_FONT_SIZE)
+        self.button_font = FontManager.get_font(BUTTON_FONT_SIZE)
+        self.small_font = FontManager.get_font(28)
         
     def draw(self):
         self.screen.fill(DREAM_COLOR)
@@ -48,7 +51,7 @@ class LevelSelector:
             name_rect = level_name.get_rect(center=(button_rect.centerx, button_rect.centery - 15))
             self.screen.blit(level_name, name_rect)
             
-            difficulty_text = pygame.font.Font(None, 28).render(
+            difficulty_text = self.small_font.render(
                 f"难度: {level['difficulty']} | {level['grid']}x{level['grid']}", 
                 True, 
                 LIGHT_BLUE
@@ -76,8 +79,8 @@ class GameUI:
         self.small_font = None
         
     def init_fonts(self):
-        self.font = pygame.font.Font(None, BUTTON_FONT_SIZE)
-        self.small_font = pygame.font.Font(None, HINT_FONT_SIZE)
+        self.font = FontManager.get_font(BUTTON_FONT_SIZE)
+        self.small_font = FontManager.get_font(HINT_FONT_SIZE)
         
     def draw_buttons(self, puzzle):
         button_width = 120

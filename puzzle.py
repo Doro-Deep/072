@@ -1,6 +1,7 @@
 import pygame
 import random
 from constants import *
+from utils import calculate_puzzle_size, FontManager
 
 class PuzzlePiece:
     def __init__(self, image, row, col, correct_row, correct_col, size):
@@ -10,7 +11,6 @@ class PuzzlePiece:
         self.correct_row = correct_row
         self.correct_col = correct_col
         self.size = size
-        self.rect = pygame.Rect(col * size, row * size, size, size)
         self.dragging = False
         self.snapped = False
         
@@ -56,27 +56,50 @@ class Puzzle:
         self.completed = False
         self.animation_timer = 0
         self.particles = []
-        self.puzzle_offset_x = (SCREEN_WIDTH - self.grid_size * GRID_SIZE) // 2
-        self.puzzle_offset_y = (SCREEN_HEIGHT - self.grid_size * GRID_SIZE) // 2 - 50
+        
+        self.layout = calculate_puzzle_size(
+            self.grid_size,
+            SCREEN_WIDTH,
+            SCREEN_HEIGHT,
+            PUZZLE_TOP_MARGIN,
+            PUZZLE_BOTTOM_MARGIN
+        )
+        self.piece_size = self.layout["piece_size"]
+        self.puzzle_offset_x = self.layout["offset_x"]
+        self.puzzle_offset_y = self.layout["offset_y"]
         
     def load_image(self):
         try:
-            original = pygame.image.load(self.image_path).convert()
+            original = pygame.image.load(self.image_path).convert_alpha()
+            original = original.convert()
         except:
-            original = pygame.Surface((self.grid_size * GRID_SIZE, self.grid_size * GRID_SIZE))
+            original = pygame.Surface(
+                (self.grid_size * self.piece_size, self.grid_size * self.piece_size)
+            )
             original.fill(LIGHT_BLUE)
+            font = FontManager.get_font(max(12, self.piece_size // 3))
+            
             for i in range(self.grid_size):
                 for j in range(self.grid_size):
-                    color = (random.randint(50, 255), random.randint(50, 255), random.randint(50, 255))
-                    pygame.draw.rect(original, color, (j * GRID_SIZE, i * GRID_SIZE, GRID_SIZE, GRID_SIZE))
-                    font = pygame.font.Font(None, 48)
+                    color = (
+                        random.randint(50, 255), 
+                        random.randint(50, 255), 
+                        random.randint(50, 255)
+                    )
+                    rect = pygame.Rect(
+                        j * self.piece_size, 
+                        i * self.piece_size, 
+                        self.piece_size, 
+                        self.piece_size
+                    )
+                    pygame.draw.rect(original, color, rect)
+                    
                     text = font.render(f"{i*self.grid_size + j + 1}", True, WHITE)
-                    text_rect = text.get_rect(center=(j * GRID_SIZE + GRID_SIZE//2, i * GRID_SIZE + GRID_SIZE//2))
+                    text_rect = text.get_rect(center=rect.center)
                     original.blit(text, text_rect)
         
-        scaled_width = self.grid_size * GRID_SIZE
-        scaled_height = self.grid_size * GRID_SIZE
-        self.image = pygame.transform.scale(original, (scaled_width, scaled_height))
+        total_size = self.grid_size * self.piece_size
+        self.image = pygame.transform.scale(original, (total_size, total_size))
         
     def create_pieces(self):
         positions = []
@@ -84,13 +107,36 @@ class Puzzle:
             for j in range(self.grid_size):
                 positions.append((i, j))
         
-        random.shuffle(positions)
+        while True:
+            shuffled = positions[:]
+            random.shuffle(shuffled)
+            
+            is_solved = True
+            for idx, (r, c) in enumerate(shuffled):
+                orig_r = idx // self.grid_size
+                orig_c = idx % self.grid_size
+                if r != orig_r or c != orig_c:
+                    is_solved = False
+                    break
+            
+            if not is_solved:
+                positions = shuffled
+                break
+            
+            if self.grid_size == 1:
+                break
         
         pos_idx = 0
         for i in range(self.grid_size):
             for j in range(self.grid_size):
-                piece_image = pygame.Surface((GRID_SIZE, GRID_SIZE))
-                piece_image.blit(self.image, (0, 0), (j * GRID_SIZE, i * GRID_SIZE, GRID_SIZE, GRID_SIZE))
+                piece_image = pygame.Surface((self.piece_size, self.piece_size))
+                source_rect = pygame.Rect(
+                    j * self.piece_size, 
+                    i * self.piece_size, 
+                    self.piece_size, 
+                    self.piece_size
+                )
+                piece_image.blit(self.image, (0, 0), source_rect)
                 
                 current_row, current_col = positions[pos_idx]
                 pos_idx += 1
@@ -101,7 +147,7 @@ class Puzzle:
                     current_col,
                     i,
                     j,
-                    GRID_SIZE
+                    self.piece_size
                 )
                 self.pieces.append(piece)
                 
@@ -138,11 +184,14 @@ class Puzzle:
                 mouse_pos[1] - self.puzzle_offset_y
             )
             
-            col = adjusted_pos[0] // GRID_SIZE
-            row = adjusted_pos[1] // GRID_SIZE
+            col = adjusted_pos[0] // self.piece_size
+            row = adjusted_pos[1] // self.piece_size
             
             if 0 <= col < self.grid_size and 0 <= row < self.grid_size:
-                is_correct = (row == self.dragged_piece.correct_row and col == self.dragged_piece.correct_col)
+                is_correct = (
+                    row == self.dragged_piece.correct_row and 
+                    col == self.dragged_piece.correct_col
+                )
                 
                 if is_correct:
                     self.dragged_piece.snapped = True
@@ -151,7 +200,10 @@ class Puzzle:
                 else:
                     can_move = True
                     for piece in self.pieces:
-                        if piece != self.dragged_piece and piece.row == row and piece.col == col:
+                        if (piece != self.dragged_piece and 
+                            not piece.dragging and
+                            piece.row == row and 
+                            piece.col == col):
                             can_move = False
                             break
                     
@@ -170,14 +222,19 @@ class Puzzle:
             
     def create_particles(self):
         self.particles = []
+        total_size = self.grid_size * self.piece_size
         for _ in range(50):
             particle = {
-                "x": random.randint(self.puzzle_offset_x, self.puzzle_offset_x + self.grid_size * GRID_SIZE),
-                "y": random.randint(self.puzzle_offset_y, self.puzzle_offset_y + self.grid_size * GRID_SIZE),
+                "x": random.randint(self.puzzle_offset_x, self.puzzle_offset_x + total_size),
+                "y": random.randint(self.puzzle_offset_y, self.puzzle_offset_y + total_size),
                 "vx": random.uniform(-5, 5),
                 "vy": random.uniform(-10, -2),
                 "life": 100,
-                "color": (random.randint(100, 255), random.randint(100, 255), random.randint(100, 255)),
+                "color": (
+                    random.randint(100, 255), 
+                    random.randint(100, 255), 
+                    random.randint(100, 255)
+                ),
                 "size": random.randint(3, 8)
             }
             self.particles.append(particle)
@@ -216,10 +273,10 @@ class Puzzle:
         for i in range(self.grid_size):
             for j in range(self.grid_size):
                 grid_rect = pygame.Rect(
-                    self.puzzle_offset_x + j * GRID_SIZE,
-                    self.puzzle_offset_y + i * GRID_SIZE,
-                    GRID_SIZE,
-                    GRID_SIZE
+                    self.puzzle_offset_x + j * self.piece_size,
+                    self.puzzle_offset_y + i * self.piece_size,
+                    self.piece_size,
+                    self.piece_size
                 )
                 pygame.draw.rect(surface, GRAY, grid_rect, 1)
                 
@@ -233,13 +290,13 @@ class Puzzle:
                 
         if self.hint_active and self.hint_piece:
             correct_rect = pygame.Rect(
-                self.puzzle_offset_x + self.hint_piece.correct_col * GRID_SIZE,
-                self.puzzle_offset_y + self.hint_piece.correct_row * GRID_SIZE,
-                GRID_SIZE,
-                GRID_SIZE
+                self.puzzle_offset_x + self.hint_piece.correct_col * self.piece_size,
+                self.puzzle_offset_y + self.hint_piece.correct_row * self.piece_size,
+                self.piece_size,
+                self.piece_size
             )
             alpha = int(128 * abs(pygame.time.get_ticks() % 1000 - 500) / 500)
-            hint_surface = pygame.Surface((GRID_SIZE, GRID_SIZE), pygame.SRCALPHA)
+            hint_surface = pygame.Surface((self.piece_size, self.piece_size), pygame.SRCALPHA)
             hint_surface.fill((255, 255, 0, alpha))
             surface.blit(hint_surface, correct_rect)
             pygame.draw.rect(surface, YELLOW, correct_rect, 3)
